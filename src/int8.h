@@ -45,4 +45,15 @@ Int8Matrix quantize_rows(const Tensor& t);
 // Back to float32: q * scale for every entry.
 Tensor to_float(const Int8Matrix& q);
 
+// C = A @ B with A float32 (M, K) and B int8 (K, N), one scale per
+// column. The scale is constant down a column, so it comes out of the
+// sum: C[i][j] = scale[j] * sum_k A[i][k] * q[k][j]. The kernel sums
+// raw int8s widened to float32 and multiplies by the scale once at the
+// end. Same partitioning as matmul_h.
+Tensor matmul_q(const Tensor& a, const Int8Matrix& b);
+
+// C = A @ B^T with A float32 (M, K) and B int8 (N, K), one scale per
+// row. For the tied LM head: logits = x @ wte^T.
+Tensor matmul_bt_q(const Tensor& a, const Int8Matrix& b);
+
 } // namespace inferno

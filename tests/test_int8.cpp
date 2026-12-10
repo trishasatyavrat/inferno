@@ -68,7 +68,44 @@ int main() {
         checked += 2 * w.size();
     }
 
+    // Kernels: matmul_q(A, q) must equal the float32 matmul of A with the
+    // SAME dequantized weights. That isolates the kernel from rounding:
+    // any gap beyond summation-order noise is a kernel bug. Shapes cover
+    // the row split, the column split (decode, M=1), the serial path,
+    // ragged tails, and K not a multiple of 16 for the dot-product kernel.
+    std::uniform_real_distribution<float> u(-1.0f, 1.0f);
+    const size_t kshapes[][3] = {{1, 768, 2304}, {1, 3072, 768}, {64, 768, 3072},
+                                 {3, 5, 7}, {1, 17, 33}, {40, 31, 50}};
+    for (auto& s : kshapes) {
+        Tensor a({s[0], s[1]}), b({s[1], s[2]}), bt({s[2], s[1]});
+        for (size_t i = 0; i < a.size(); ++i) a.data()[i] = u(g);
+        for (size_t i = 0; i < b.size(); ++i) b.data()[i] = u(g) * 0.05f;
+        for (size_t i = 0; i < bt.size(); ++i) bt.data()[i] = u(g) * 0.05f;
+        Int8Matrix bq = quantize_cols(b), btq = quantize_rows(bt);
+        Tensor ref = matmul_reordered(a, to_float(bq)), got = matmul_q(a, bq);
+        Tensor ref_bt = matmul_bt(a, to_float(btq)), got_bt = matmul_bt_q(a, btq);
+        for (size_t i = 0; i < ref.size(); ++i) assert(std::fabs(ref.data()[i] - got.data()[i]) < 1e-4f);
+        for (size_t i = 0; i < ref_bt.size(); ++i) assert(std::fabs(ref_bt.data()[i] - got_bt.data()[i]) < 1e-4f);
+    }
+    // The LM-head shape the model will use: one row against 50257.
+    {
+        Tensor x({1, 768}), wte({50257, 768});
+        for (size_t i = 0; i < x.size(); ++i) x.data()[i] = u(g);
+        for (size_t i = 0; i < wte.size(); ++i) wte.data()[i] = u(g) * 0.05f;
+        Int8Matrix wq = quantize_rows(wte);
+        Tensor ref = matmul_bt(x, to_float(wq)), got = matmul_bt_q(x, wq);
+        for (size_t i = 0; i < ref.size(); ++i) assert(std::fabs(ref.data()[i] - got.data()[i]) < 1e-4f);
+    }
+    // Wrong scale axis is refused, not silently misread.
+    {
+        Tensor a({2, 4}), b({4, 3});
+        bool threw = false;
+        try { matmul_q(a, quantize_rows(b)); } catch (const std::invalid_argument&) { threw = true; }
+        assert(threw);
+    }
+
     std::printf("int8 tests passed (hand-checked scales; per-channel keeps small columns; "
-                "worst error %.3f steps over %zu weights, limit 0.5)\n", worst, checked);
+                "worst error %.3f steps over %zu weights, limit 0.5; matmul_q and matmul_bt_q "
+                "agree with fp32 on the same dequantized weights)\n", worst, checked);
     return 0;
 }
