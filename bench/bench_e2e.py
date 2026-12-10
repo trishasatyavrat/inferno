@@ -80,6 +80,17 @@ def main():
     steps16 = [[int(v)] for v in rng.integers(0, FULL["n_vocab"], size=32)]
     per_step16 = max(timeit(lambda: model16.forward_chunked([seq64] + steps16), reps=2)
                      - timeit(lambda: model16.forward_chunked([seq64]), reps=2), 0) / len(steps16)
+    # And int8 (to_int8 also needs a fresh float32 copy).
+    if source.startswith("weights/"):
+        model8 = inferno_core.GPT2(path)
+    else:
+        model8 = inferno_core.GPT2(FULL["n_vocab"], FULL["n_ctx"], FULL["n_embd"], FULL["n_head"],
+                                   FULL["n_layer"], params)
+    model8.to_int8()
+    t_cache8 = timeit(lambda: model8.generate(prompt, max_new=n_new, temperature=0.0, use_cache=True), reps=2)
+    steps8 = [[int(v)] for v in rng.integers(0, FULL["n_vocab"], size=32)]
+    per_step8 = max(timeit(lambda: model8.forward_chunked([seq64] + steps8), reps=2)
+                    - timeit(lambda: model8.forward_chunked([seq64]), reps=2), 0) / len(steps8)
     t_nocache = timeit(lambda: model.generate(prompt, max_new=n_new, temperature=0.0, use_cache=False), reps=1)
 
     def torch_loop():
@@ -92,6 +103,8 @@ def main():
     print(f"  inferno, KV cache       {t_cache:6.2f} s  ({n_new / t_cache:5.1f} tok/s)")
     print(f"  inferno, KV cache, fp16 {t_cache16:6.2f} s  ({n_new / t_cache16:5.1f} tok/s)  "
           f"decode step {per_step16 * 1e3:.1f} ms")
+    print(f"  inferno, KV cache, int8 {t_cache8:6.2f} s  ({n_new / t_cache8:5.1f} tok/s)  "
+          f"decode step {per_step8 * 1e3:.1f} ms")
     print(f"  inferno, full recompute {t_nocache:6.2f} s  ({n_new / t_nocache:5.1f} tok/s)  "
           f"cache speedup {t_nocache / t_cache:.1f}x")
     print(f"  torch, full recompute   {t_torch_loop:6.2f} s  ({n_new / t_torch_loop:5.1f} tok/s)")

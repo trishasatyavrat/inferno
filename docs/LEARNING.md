@@ -1260,3 +1260,43 @@ the one line that chooses float16 or float32.
 
 **Do now:** run `make bench-e2e` twice and note how much your own runs
 disagree.
+
+---
+
+## Day 20 (2026-12-09): int8 weights
+
+**What I built:** `src/int8.h/.cpp`, an int8 weight type with one float
+scale per output channel, its two matmul kernels, and `--int8` /
+`to_int8()` on the model. Same template path as float16, so attention
+and the MLP didn't change.
+
+**Measured (median of 4 runs, random weights, GPT-2 small shape):**
+
+| | fp32 | fp16 | int8 |
+|---|---|---|---|
+| generate 32 tokens, KV cache | 87.8 tok/s | 135.1 tok/s | 154.6 tok/s |
+| LM head alone (1 x 768 by 50257) | 1410 us | 717 us | 466 us |
+
+**What I learned:**
+
+- **An int8 needs a scale.** A float16 carries its own exponent. An int8
+  is just -127 to 127, so each weight is stored as q times a float scale.
+  One scale per matrix lets one big weight flatten every small one to
+  zero. One per output channel costs 768 or 3072 floats and keeps each
+  column's precision. The test for this is a column of 100s next to a
+  column of 0.001s.
+- **The scale comes out of the sum.** It's constant down a column, so
+  C[i][j] = scale[j] * sum(a * q). The kernel adds up raw int8s and
+  multiplies by the scale once at the end, not once per weight.
+- **Half the bytes again, but not half the time.** float16 gave 1.55x.
+  int8 adds 1.14x. The LM head (77 MB at float16) got 1.5x faster. The
+  block matmuls barely moved in my kernel benchmark, because at 2 MB each
+  they sit in cache when timed alone, and widening int8 to float costs
+  about ten extra instructions per 16 weights.
+- **Rounding is much rougher.** Logits moved up to 13% of their spread
+  (float16: 0.3%), and 1 row in 36 changed its top token. The test bounds
+  sit just above that. Whether real text gets worse is still open: that
+  needs `make weights`.
+
+**Do now:** in `tests/test_int8.cpp`, change `quantize_cols` to use one
+scale for the whole matrix and watch the per-channel test fail.
