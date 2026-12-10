@@ -9,6 +9,7 @@
 //     --seed S     random seed (default 1)
 //     --no-cache   recompute the full forward pass every step (baseline)
 //     --fp16       store the large weight matrices as float16 after loading
+//     --int8       store them as int8, one scale per output channel
 //
 // Loads a checkpoint, then generates from the prompt and streams the
 // output. With --prompt, text goes in and text comes out through the
@@ -32,7 +33,7 @@ using Clock = std::chrono::steady_clock;
 static void usage(const char* argv0) {
     std::fprintf(stderr,
         "usage: %s <weights.bin> [--n N] [--temp T] [--top-k K] [--seed S] "
-        "[--tokenizer P] (--prompt \"text\" | <token id>...)\n", argv0);
+        "[--tokenizer P] [--fp16 | --int8] (--prompt \"text\" | <token id>...)\n", argv0);
 }
 
 int main(int argc, char** argv) {
@@ -46,7 +47,7 @@ int main(int argc, char** argv) {
     std::vector<int> prompt;
     std::string prompt_text, tokenizer_path;
     bool have_text = false;
-    bool use_fp16 = false;
+    bool use_fp16 = false, use_int8 = false;
     for (int i = 2; i < argc; ++i) {
         auto need = [&](const char* flag) -> const char* {
             if (i + 1 >= argc) { std::fprintf(stderr, "%s needs a value\n", flag); std::exit(2); }
@@ -58,12 +59,14 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--seed"))  opt.seed = static_cast<uint32_t>(std::strtoul(need("--seed"), nullptr, 10));
         else if (!std::strcmp(argv[i], "--no-cache")) opt.use_cache = false;
         else if (!std::strcmp(argv[i], "--fp16")) use_fp16 = true;
+        else if (!std::strcmp(argv[i], "--int8")) use_int8 = true;
         else if (!std::strcmp(argv[i], "--prompt")) { prompt_text = need("--prompt"); have_text = true; }
         else if (!std::strcmp(argv[i], "--tokenizer")) tokenizer_path = need("--tokenizer");
         else if (argv[i][0] == '-' && !std::isdigit(static_cast<unsigned char>(argv[i][1]))) { usage(argv[0]); return 2; }
         else prompt.push_back(std::atoi(argv[i]));
     }
     if (prompt.empty() && !have_text) { usage(argv[0]); return 2; }
+    if (use_fp16 && use_int8) { std::fprintf(stderr, "pick one of --fp16 and --int8\n"); return 2; }
 
     // Tokenizer: required for --prompt, optional (for decoding) otherwise.
     if (tokenizer_path.empty()) {
@@ -89,6 +92,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (use_fp16) to_half(model);
+    if (use_int8) to_int8(model);
     auto t1 = Clock::now();
     std::printf("loaded %s: %zu layers, %zu channels, %zu heads, %.1fM parameters in %.2fs\n",
                 argv[1], model.cfg.n_layer, model.cfg.n_embd, model.cfg.n_head,

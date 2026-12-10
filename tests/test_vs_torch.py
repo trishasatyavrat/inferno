@@ -252,6 +252,47 @@ def check_fp16(cfgs_params, rng):
     if f32.generate([7, 3, 9], max_new=8, temperature=0.0) != f16.generate([7, 3, 9], max_new=8, temperature=0.0):
         raise AssertionError("fp16 greedy generation differs from fp32 on the toy model")
 
+def check_int8(cfgs_params, rng):
+    """int8 weights vs float32 on the same model.
+
+    Random weights again, so this measures rounding, not text quality.
+    int8 rounds much harder than float16: at the full 124M shape the
+    largest logit change measured 13% of the logits' spread (float16:
+    0.3%), and one row in 36 picked a different top token. The bounds
+    sit just above those measurements, so a kernel or wiring bug fails
+    loudly while honest int8 rounding passes.
+    """
+    for cfg, p in cfgs_params:
+        args = (cfg["n_vocab"], cfg["n_ctx"], cfg["n_embd"], cfg["n_head"], cfg["n_layer"], p)
+        f32, q8 = inferno_core.GPT2(*args), inferno_core.GPT2(*args)
+        q8.to_int8()
+        if not q8.is_int8 or q8.is_half or f32.is_int8 or q8.n_params() != f32.n_params():
+            raise AssertionError("to_int8 bookkeeping wrong")
+        try:
+            q8.to_half()
+            raise AssertionError("to_half on an int8 model should refuse")
+        except RuntimeError:
+            pass
+        toks = [int(t) for t in rng.integers(0, cfg["n_vocab"], size=12)]
+        a, b = f32.forward(toks), q8.forward(toks)
+        if np.abs(a - b).max() > 0.2 * a.std():
+            raise AssertionError(f"int8 logits moved {np.abs(a - b).max():.4f} (std {a.std():.3f})")
+        if np.mean(a.argmax(-1) == b.argmax(-1)) < 0.9:
+            raise AssertionError("int8 changed too many top predictions")
+        overlap = np.mean([len(set(np.argsort(-a[i])[:5]) & set(np.argsort(-b[i])[:5])) / 5
+                           for i in range(len(toks))])
+        if overlap < 0.8:
+            raise AssertionError(f"int8 top-5 overlap {overlap:.2f}")
+        cached = q8.forward_chunked([toks[:5]] + [[t] for t in toks[5:]])[-1]
+        if not np.allclose(cached, b[-1], rtol=1e-4, atol=1e-4):
+            raise AssertionError("int8 cached path diverges from full path")
+    cfg, p = cfgs_params[0]
+    args = (cfg["n_vocab"], cfg["n_ctx"], cfg["n_embd"], cfg["n_head"], cfg["n_layer"], p)
+    f32, q8 = inferno_core.GPT2(*args), inferno_core.GPT2(*args)
+    q8.to_int8()
+    if f32.generate([7, 3, 9], max_new=8, temperature=0.0) != q8.generate([7, 3, 9], max_new=8, temperature=0.0):
+        raise AssertionError("int8 greedy generation differs from fp32 on the toy model")
+
 def check_sampling(cfg, p, rng):
     model = inferno_core.GPT2(cfg["n_vocab"], cfg["n_ctx"], cfg["n_embd"], cfg["n_head"],
                               cfg["n_layer"], p)
@@ -384,6 +425,10 @@ def main():
     check_fp16([(small, p_small), (full, p_full)], rng)
     print("fp16 weights: logits within 1% of their spread, same argmax, top-5 kept, "
           "cached == full, greedy text unchanged (toy and 124M)")
+
+    check_int8([(small, p_small), (full, p_full)], rng)
+    print("int8 weights: logits within 20% of their spread, 90%+ same argmax, top-5 mostly kept, "
+          "cached == full, greedy text unchanged on the toy model")
 
     check_sampling(small, p_small, rng)
     print("generation: greedy == argmax loop, seeds reproduce, top-k respected, "

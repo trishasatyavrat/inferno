@@ -33,7 +33,11 @@ static Tensor embed(const GPT2Weights& m, const std::vector<int>& tokens, size_t
             throw std::invalid_argument("gpt2_forward: token id out of range");
         const float* pe = m.wpe.data() + (start + t) * c.n_embd;
         float* row = x.data() + t * c.n_embd;
-        if (m.half) {
+        if (m.int8) {
+            const int8_t* te = m.q_wte.data.data() + static_cast<size_t>(tok) * c.n_embd;
+            const float s = m.q_wte.scale[static_cast<size_t>(tok)];
+            for (size_t j = 0; j < c.n_embd; ++j) row[j] = static_cast<float>(te[j]) * s + pe[j];
+        } else if (m.half) {
             const half* te = m.h_wte.data.data() + static_cast<size_t>(tok) * c.n_embd;
             for (size_t j = 0; j < c.n_embd; ++j) row[j] = static_cast<float>(te[j]) + pe[j];
         } else {
@@ -56,11 +60,13 @@ static Tensor block(const Tensor& x, const BlockWeights& w, const W& qkv, const 
 static Tensor run_block(const GPT2Weights& m, size_t l, const Tensor& x,
                         Tensor& kc, Tensor& vc, size_t start) {
     const BlockWeights& w = m.blocks[l];
+    if (m.int8) return block(x, w, w.q_qkv, w.q_attn_proj, w.q_fc, w.q_mlp_proj, m.cfg.n_head, kc, vc, start);
     if (m.half) return block(x, w, w.h_qkv, w.h_attn_proj, w.h_fc, w.h_mlp_proj, m.cfg.n_head, kc, vc, start);
     return block(x, w, w.w_qkv, w.w_attn_proj, w.w_fc, w.w_mlp_proj, m.cfg.n_head, kc, vc, start);
 }
 
 static Tensor lm_head(const GPT2Weights& m, const Tensor& x) {
+    if (m.int8) return matmul_bt_q(x, m.q_wte);
     return m.half ? matmul_bt_h(x, m.h_wte) : matmul_bt(x, m.wte);
 }
 
@@ -102,6 +108,7 @@ Tensor gpt2_forward(const GPT2Weights& m, const std::vector<int>& tokens, KVCach
 
 void to_half(GPT2Weights& m) {
     if (m.half) return;
+    if (m.int8) throw std::logic_error("to_half: weights are already int8");
     for (BlockWeights& b : m.blocks) {
         b.h_qkv = inferno::to_half(b.w_qkv);           b.w_qkv = Tensor();
         b.h_attn_proj = inferno::to_half(b.w_attn_proj); b.w_attn_proj = Tensor();
@@ -111,6 +118,22 @@ void to_half(GPT2Weights& m) {
     m.h_wte = inferno::to_half(m.wte);
     m.wte = Tensor();
     m.half = true;
+}
+
+void to_int8(GPT2Weights& m) {
+    if (m.int8) return;
+    if (m.half) throw std::logic_error("to_int8: start from float32, not float16");
+    for (BlockWeights& b : m.blocks) {
+        b.q_qkv = quantize_cols(b.w_qkv);             b.w_qkv = Tensor();
+        b.q_attn_proj = quantize_cols(b.w_attn_proj); b.w_attn_proj = Tensor();
+        b.q_fc = quantize_cols(b.w_fc);               b.w_fc = Tensor();
+        b.q_mlp_proj = quantize_cols(b.w_mlp_proj);   b.w_mlp_proj = Tensor();
+    }
+    // Rows for wte: row j is token j's embedding and logit j's weights,
+    // so one scale per row serves both uses.
+    m.q_wte = quantize_rows(m.wte);
+    m.wte = Tensor();
+    m.int8 = true;
 }
 
 } // namespace inferno

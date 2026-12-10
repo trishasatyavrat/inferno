@@ -1,6 +1,7 @@
 #pragma once
 #include "tensor.h"
 #include "half.h"
+#include "int8.h"
 #include <vector>
 
 // The GPT-2 model: its shape (config), its parameters (weights), and
@@ -30,6 +31,8 @@ struct BlockWeights {
     // float16 copies of the four weight matrices, filled by to_half();
     // the float32 matrices are released then. Biases stay float32.
     HalfMatrix h_qkv = {}, h_attn_proj = {}, h_fc = {}, h_mlp_proj = {};
+    // int8 copies, filled by to_int8(), same rule.
+    Int8Matrix q_qkv = {}, q_attn_proj = {}, q_fc = {}, q_mlp_proj = {};
 };
 
 struct GPT2Weights {
@@ -39,7 +42,9 @@ struct GPT2Weights {
     std::vector<BlockWeights> blocks;
     Tensor lnf_g, lnf_b;  // final LayerNorm
     HalfMatrix h_wte = {};  // float16 wte when half == true
+    Int8Matrix q_wte = {};  // int8 wte (one scale per row) when int8 == true
     bool half = false;
+    bool int8 = false;
 };
 
 // Per-layer K and V for every position processed so far. Generation
@@ -79,5 +84,10 @@ Tensor gpt2_forward(const GPT2Weights& model, const std::vector<int>& tokens, KV
 // copies. Halves the bytes every decode step must read. Embeddings,
 // LayerNorms, biases and the KV cache stay float32. One-way.
 void to_half(GPT2Weights& model);
+
+// The same for int8: one scale per output channel (int8.h), a quarter of
+// the float32 bytes. Starts from float32 weights; refuses a model that
+// is already float16. One-way.
+void to_int8(GPT2Weights& model);
 
 } // namespace inferno

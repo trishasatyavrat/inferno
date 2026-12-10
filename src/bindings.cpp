@@ -179,6 +179,9 @@ PYBIND11_MODULE(inferno_core, m) {
         .def("to_half", [](PyGPT2& g) { inferno::to_half(g.w); },
              "store the large weight matrices as float16 (one-way)")
         .def_property_readonly("is_half", [](const PyGPT2& g) { return g.w.half; })
+        .def("to_int8", [](PyGPT2& g) { inferno::to_int8(g.w); },
+             "store the large weight matrices as int8, one scale per output channel (one-way)")
+        .def_property_readonly("is_int8", [](const PyGPT2& g) { return g.w.int8; })
         .def("forward", &PyGPT2::forward, "token ids -> logits (T, n_vocab)")
         .def("generate", &PyGPT2::generate, "prompt ids -> prompt + generated ids",
              py::arg("prompt"), py::arg("max_new") = 20, py::arg("temperature") = 0.8f,

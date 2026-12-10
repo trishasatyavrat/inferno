@@ -1,6 +1,7 @@
 #pragma once
 #include "tensor.h"
 #include "half.h"
+#include "int8.h"
 
 // Neural-network operations, kept separate from tensor.h.
 //
@@ -44,6 +45,9 @@ Tensor linear(const Tensor& x, const Tensor& w, const Tensor& b);
 // The same with float16 weights (half.h): x @ w + b, w read as half.
 Tensor linear(const Tensor& x, const HalfMatrix& w, const Tensor& b);
 
+// And with int8 weights (int8.h): one scale per output channel.
+Tensor linear(const Tensor& x, const Int8Matrix& w, const Tensor& b);
+
 // Causal multi-head self-attention, one GPT-2 attention layer.
 //   x:      (T, C)     T tokens, C channels (768 for GPT-2 small)
 //   w_qkv:  (C, 3C)    one fused projection producing Q, K, V
@@ -61,7 +65,8 @@ Tensor attention(const Tensor& x, const Tensor& w_qkv, const Tensor& b_qkv,
 // tensors holding K and V for every position seen so far; this call
 // writes the new rows in and attends over everything up to start+n.
 // Plain attention() is this with an empty cache and start = 0.
-// W is the weight storage: Tensor (float32) or HalfMatrix (float16).
+// W is the weight storage: Tensor (float32), HalfMatrix (float16) or
+// Int8Matrix (int8).
 // Biases, activations and the cache are always float32.
 template <typename W>
 Tensor attention_cached(const Tensor& x, const W& w_qkv, const Tensor& b_qkv,
@@ -80,8 +85,12 @@ extern template Tensor attention_cached<Tensor>(const Tensor&, const Tensor&, co
     const Tensor&, const Tensor&, size_t, Tensor&, Tensor&, size_t);
 extern template Tensor attention_cached<HalfMatrix>(const Tensor&, const HalfMatrix&, const Tensor&,
     const HalfMatrix&, const Tensor&, size_t, Tensor&, Tensor&, size_t);
+extern template Tensor attention_cached<Int8Matrix>(const Tensor&, const Int8Matrix&, const Tensor&,
+    const Int8Matrix&, const Tensor&, size_t, Tensor&, Tensor&, size_t);
 extern template Tensor mlp<Tensor>(const Tensor&, const Tensor&, const Tensor&, const Tensor&, const Tensor&);
 extern template Tensor mlp<HalfMatrix>(const Tensor&, const HalfMatrix&, const Tensor&,
     const HalfMatrix&, const Tensor&);
+extern template Tensor mlp<Int8Matrix>(const Tensor&, const Int8Matrix&, const Tensor&,
+    const Int8Matrix&, const Tensor&);
 
 } // namespace inferno

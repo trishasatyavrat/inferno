@@ -122,11 +122,25 @@ static size_t rows_of(const Tensor& t) { return t.shape()[0]; }
 static size_t cols_of(const Tensor& t) { return t.shape()[1]; }
 static size_t rows_of(const HalfMatrix& h) { return h.rows; }
 static size_t cols_of(const HalfMatrix& h) { return h.cols; }
+static size_t rows_of(const Int8Matrix& q) { return q.rows; }
+static size_t cols_of(const Int8Matrix& q) { return q.cols; }
 
 Tensor linear(const Tensor& x, const HalfMatrix& w, const Tensor& b) {
     if (b.size() != w.cols)
         throw std::invalid_argument("linear: bias must match output dim");
     Tensor y = matmul_h(x, w);
+    const size_t rows = y.shape()[0], out_dim = w.cols;
+    float* Y = y.data();
+    const float* B = b.data();
+    for (size_t i = 0; i < rows; ++i)
+        for (size_t j = 0; j < out_dim; ++j) Y[i * out_dim + j] += B[j];
+    return y;
+}
+
+Tensor linear(const Tensor& x, const Int8Matrix& w, const Tensor& b) {
+    if (b.size() != w.cols)
+        throw std::invalid_argument("linear: bias must match output dim");
+    Tensor y = matmul_q(x, w);
     const size_t rows = y.shape()[0], out_dim = w.cols;
     float* Y = y.data();
     const float* B = b.data();
@@ -237,8 +251,13 @@ template Tensor attention_cached<Tensor>(const Tensor&, const Tensor&, const Ten
     const Tensor&, const Tensor&, size_t, Tensor&, Tensor&, size_t);
 template Tensor attention_cached<HalfMatrix>(const Tensor&, const HalfMatrix&, const Tensor&,
     const HalfMatrix&, const Tensor&, size_t, Tensor&, Tensor&, size_t);
+template Tensor attention_cached<Int8Matrix>(const Tensor&, const Int8Matrix&, const Tensor&,
+    const Int8Matrix&, const Tensor&, size_t, Tensor&, Tensor&, size_t);
 template Tensor mlp<Tensor>(const Tensor&, const Tensor&, const Tensor&, const Tensor&, const Tensor&);
 template Tensor mlp<HalfMatrix>(const Tensor&, const HalfMatrix&, const Tensor&,
     const HalfMatrix&, const Tensor&);
+
+template Tensor mlp<Int8Matrix>(const Tensor&, const Int8Matrix&, const Tensor&,
+    const Int8Matrix&, const Tensor&);
 
 } // namespace inferno
