@@ -1,8 +1,8 @@
 CXX      := c++
 CXXFLAGS := -std=c++17 -Wall -Wextra -O2
 
-SRC   := src/tensor.cpp src/half.cpp src/pool.cpp src/ops.cpp src/model.cpp src/checkpoint.cpp src/generate.cpp src/tokenizer.cpp
-HDRS  := src/tensor.h src/half.h src/pool.h src/ops.h src/model.h src/checkpoint.h src/generate.h src/tokenizer.h
+SRC   := src/tensor.cpp src/half.cpp src/int8.cpp src/pool.cpp src/ops.cpp src/model.cpp src/checkpoint.cpp src/generate.cpp src/tokenizer.cpp
+HDRS  := src/tensor.h src/half.h src/int8.h src/pool.h src/ops.h src/model.h src/checkpoint.h src/generate.h src/tokenizer.h
 TESTS := tests/test_tensor.cpp
 
 build/test_tensor: $(SRC) $(TESTS) $(HDRS)
@@ -15,9 +15,14 @@ build/test_half: $(SRC) tests/test_half.cpp $(HDRS)
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $(SRC) tests/test_half.cpp -o $@
 
-test: build/test_tensor build/test_half
+build/test_int8: $(SRC) tests/test_int8.cpp $(HDRS)
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(SRC) tests/test_int8.cpp -o $@
+
+test: build/test_tensor build/test_half build/test_int8
 	./build/test_tensor
 	./build/test_half
+	./build/test_int8
 
 # Build the Python extension module into build/ using the project venv.
 # -undefined dynamic_lookup is the macOS way to leave Python symbols
