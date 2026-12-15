@@ -21,8 +21,9 @@ cache (greedy, temperature or top-k, seeded) and streams text back.
   88 → 135 → 155 tok/s
 - a full forward pass is still ~10x slower than PyTorch
 
-Next: check text quality on the real checkpoint for float16 and int8.
-So far every accuracy number is on random weights.
+Next: check text quality on the real checkpoint for float16 and int8
+(`make quality`: perplexity, top-1 agreement with float32, and a greedy
+continuation from each). So far every accuracy number is on random weights.
 
 - [x] Tensor type (float32, row-major), naive matmul, tests
 - [x] Python bindings (pybind11) and a fuzzing harness against PyTorch
@@ -43,7 +44,8 @@ So far every accuracy number is on random weights.
 - [x] Per-op decode profile: weight matmuls are 88% of a token, memory-bound
 - [x] float16 weights (`--fp16`)
 - [x] int8 weights (`--int8`), one scale per output channel
-- [ ] Text quality on the real checkpoint, float16 and int8 (needs `make weights`)
+- [x] Quality check: perplexity and top-1 agreement vs float32 (`make quality`)
+- [ ] Run it on the real checkpoint (needs `make weights`)
 - [ ] Memory traffic around the matmuls: per-head copies, per-call allocations
 - [ ] One custom CUDA/Triton kernel (Colab)
 
@@ -104,6 +106,7 @@ make bench-e2e     # full model against PyTorch
 make bench-decode  # where the time goes in one decode step
 make pytest        # every op and the full model against PyTorch (needs .venv)
 make weights       # one-time: download GPT-2 small (548 MB) -> weights/gpt2.bin
+make quality       # perplexity of float32 / float16 / int8 on the real model
 make inferno       # the CLI:
                    # ./build/inferno weights/gpt2.bin --prompt "The capital of France is"
                    # flags: --n --temp --top-k --seed --no-cache --fp16 --int8 --tokenizer

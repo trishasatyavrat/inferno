@@ -9,7 +9,7 @@ build/test_tensor: $(SRC) $(TESTS) $(HDRS)
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $(SRC) $(TESTS) -o $@
 
-.PHONY: test clean pymodule pytest bench bench-e2e bench-decode inferno weights
+.PHONY: test clean pymodule pytest bench bench-e2e bench-decode inferno weights quality
 
 build/test_half: $(SRC) tests/test_half.cpp $(HDRS)
 	@mkdir -p build
@@ -39,6 +39,7 @@ pymodule: $(SRC) src/bindings.cpp $(HDRS)
 pytest: pymodule
 	$(PY) tests/test_vs_torch.py
 	$(PY) tests/test_tokenizer.py
+	$(PY) tests/test_quality.py
 
 build/bench_matmul: $(SRC) bench/bench_matmul.cpp $(HDRS)
 	@mkdir -p build
@@ -71,6 +72,10 @@ inferno: build/inferno
 # One-time; needs huggingface_hub + safetensors in .venv.
 weights:
 	$(PY) tools/export_gpt2.py
+
+# Text quality of float32 vs float16 vs int8 on the real checkpoint.
+quality: pymodule
+	$(PY) tools/quality.py
 
 clean:
 	rm -rf build
